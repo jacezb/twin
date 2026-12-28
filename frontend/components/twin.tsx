@@ -105,10 +105,10 @@ export default function Twin() {
     }, []);
 
     return (
-        <div className="flex flex-col h-full min-h-0 bg-gray-50 rounded-lg shadow-lg">
+        <div className="flex flex-col h-full bg-gray-50 rounded-lg shadow-lg">
             {/* Header */}
-            <div className="shrink-0 bg-gradient-to-r from-slate-700 to-slate-800 text-white p-3 sm:p-4 rounded-t-lg">
-                <h2 className="text-xl font-semibold flex items-center gap-2">
+            <div className="bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4 rounded-t-lg">
+               <h2 className="text-xl font-semibold flex items-center gap-2">
                     <Bot className="w-6 h-6" />
                     AI Digital Twin
                 </h2>
