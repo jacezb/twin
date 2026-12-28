@@ -58,6 +58,16 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Download personal data files
+        env:
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          BUCKET="s3://twin-personal-data-store-${AWS_ACCOUNT_ID}/data"
+          aws s3 cp "${BUCKET}/facts.json" backend/data/facts.json --only-show-errors
+          aws s3 cp "${BUCKET}/linkedin.pdf" backend/data/linkedin.pdf --only-show-errors
+          aws s3 cp "${BUCKET}/style.txt" backend/data/style.txt --only-show-errors
+          aws s3 cp "${BUCKET}/summary.txt" backend/data/summary.txt --only-show-errors
+
       - name: Run Deployment Script
         run: |
           # Set environment variables for the script
