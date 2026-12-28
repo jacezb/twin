@@ -18,7 +18,7 @@ A full-stack conversational AI web app that acts as your personal **Digital Twin
 - **AWS Bedrock Integration** — Uses the `bedrock-runtime` `converse` API (defaulting to `global.amazon.nova-2-lite-v1:0` locally, configurable per environment via `BEDROCK_MODEL_ID`).
 - **Persistent Session Memory** — Keeps conversation context across turns (up to 50 messages / 25 exchanges), stored locally as JSON or in Amazon S3.
 - **Static Frontend with Markdown Rendering** — Built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, and `react-markdown` (`output: 'export'`) for S3 + CloudFront hosting.
-- **Infrastructure as Code & Automated Deployment** — Provisioned with Terraform (`terraform/`) across `dev`, `test`, and `prod` workspaces, with PowerShell and Bash scripts for one-command deploy and teardown (plus optional Route 53 + ACM custom domain).
+- **Infrastructure as Code & Automated Deployment** — Provisioned with Terraform (`terraform/`) across `dev`, `test`, and `prod` workspaces, with PowerShell and Bash scripts, GitHub Actions CI/CD (`.github/workflows/`), and a standalone private S3 data store (`terraform-data-store/`) for persona files used in public-repo builds (plus optional Route 53 + ACM custom domain).
 
 ## Architecture
 
@@ -44,7 +44,7 @@ flowchart LR
 | **Persona Loader** | `pypdf`, JSON/text loaders | [`backend/resources.py`](backend/resources.py), [`backend/context.py`](backend/context.py) |
 | **Serverless** | AWS Lambda (`Mangum` adapter) + Docker packager | [`backend/lambda_handler.py`](backend/lambda_handler.py), [`backend/deploy.py`](backend/deploy.py) |
 | **Memory** | Local JSON files or Amazon S3 (`boto3`) | `memory/` or `S3_BUCKET` |
-| **Infrastructure** | Terraform (S3, CloudFront, API Gateway, Lambda, IAM, Route 53/ACM) | [`terraform/main.tf`](terraform/main.tf), [`scripts/deploy.ps1`](scripts/deploy.ps1), [`scripts/deploy.sh`](scripts/deploy.sh) |
+| **Infrastructure** | Terraform (S3, CloudFront, API Gateway, Lambda, IAM, Route 53/ACM) + GitHub Actions OIDC | [`terraform/main.tf`](terraform/main.tf), [`terraform-data-store/main.tf`](terraform-data-store/main.tf), [`.github/workflows/`](.github/workflows/), [`scripts/deploy.ps1`](scripts/deploy.ps1), [`scripts/deploy.sh`](scripts/deploy.sh) |
 
 ## Quick Start
 
@@ -195,6 +195,28 @@ To empty the S3 buckets and destroy the Terraform-managed infrastructure for an 
 ./scripts/destroy.sh dev twin
 ```
 
+### GitHub Actions CI/CD & Private Personal Data Store
+
+When deploying from a **public** repository, personal files in `backend/data/` stay out of Git and are supplied via a standalone private S3 bucket managed in [`terraform-data-store/main.tf`](terraform-data-store/main.tf) (isolated from `terraform/` workspaces and `destroy.sh`):
+
+1. **Create the bucket and upload persona files once per AWS account:**
+
+   ```bash
+   cd terraform-data-store
+   terraform init
+   terraform apply
+   ```
+
+   This provisions `twin-personal-data-store-<ACCOUNT_ID>` with public access blocked, versioning, SSE-S3 (`AES256`), `BucketOwnerEnforced` ownership, a TLS-only bucket policy (`aws:SecureTransport`), and `prevent_destroy = true`. It explicitly uploads only these 4 files under `data/`: `facts.json`, `linkedin.pdf`, `style.txt`, and `summary.txt` (excluding `*_example.*`).
+
+2. **Automated workflows:**
+   - [`.github/workflows/deploy.yaml`](.github/workflows/deploy.yaml) — Triggers on `push` to `main` and `workflow_dispatch` (`dev`, `test`, `prod`). Authenticates via AWS OIDC (`secrets.AWS_ROLE_ARN`, `secrets.AWS_ACCOUNT_ID`, `secrets.DEFAULT_AWS_REGION`), downloads the 4 exact persona files with `aws s3 cp --only-show-errors` (suppressing filenames in public logs), runs [`scripts/deploy.sh`](scripts/deploy.sh), and invalidates CloudFront.
+   - [`.github/workflows/destroy.yaml`](.github/workflows/destroy.yaml) — Manual `workflow_dispatch` teardown with environment-name confirmation; runs [`scripts/destroy.sh`](scripts/destroy.sh).
+
+3. **IAM least privilege:**
+   - The deployed Lambda role in [`terraform/main.tf`](terraform/main.tf) uses an inline policy scoped solely to `aws_s3_bucket.memory` (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`) — it cannot access `twin-personal-data-store-<ACCOUNT_ID>`.
+   - The GitHub Actions OIDC role only needs `s3:GetObject` on `arn:aws:s3:::twin-personal-data-store-<ACCOUNT_ID>/data/*` (no `s3:ListBucket` required when using explicit `aws s3 cp`).
+
 ### Manual Packaging
 
 If you only need to build the artifacts without Terraform:
@@ -209,6 +231,10 @@ If you only need to build the artifacts without Terraform:
 
 ```text
 twin/
+├── .github/
+│   └── workflows/
+│       ├── deploy.yaml              # GitHub Actions CI/CD deploy workflow (OIDC)
+│       └── destroy.yaml             # GitHub Actions manual teardown workflow
 ├── backend/
 │   ├── data/
 │   │   ├── facts_example.json       # Persona facts template
@@ -235,14 +261,19 @@ twin/
 │   ├── destroy.ps1                  # Windows teardown script
 │   └── destroy.sh                   # Bash teardown script
 ├── terraform/
-│   ├── main.tf                      # S3, CloudFront, API Gateway, Lambda, IAM, Route 53/ACM
+│   ├── backend.tf                   # S3 remote backend configuration placeholder
+│   ├── main.tf                      # S3, CloudFront, API Gateway, Lambda, scoped IAM, Route 53/ACM
 │   ├── outputs.tf                   # Deployment output URLs & bucket/function names
 │   ├── prod.tfvars                  # Production Terraform variables
 │   ├── variables.tf                 # Input variables & defaults
 │   └── versions.tf                  # Terraform & AWS provider configuration
+├── terraform-data-store/
+│   └── main.tf                      # Standalone private S3 bucket & explicit persona file uploads
 ├── .cursorignore
 ├── .env.example                     # Environment variable template
-└── .gitignore
+├── .gitignore
+├── AGENTS.md                        # Project rules (keep README.md in sync)
+└── README.md
 ```
 
 </details>
