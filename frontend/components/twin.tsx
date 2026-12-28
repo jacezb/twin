@@ -41,7 +41,7 @@ export default function Twin() {
         setIsLoading(true);
 
         try {
-            const response = await fetch('https://icljwvg7m0.execute-api.eu-north-1.amazonaws.com/chat', {
+            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/chat`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -91,9 +91,9 @@ export default function Twin() {
     };
 
     return (
-        <div className="flex flex-col h-full bg-gray-50 rounded-lg shadow-lg">
+        <div className="flex flex-col h-full min-h-0 bg-gray-50 rounded-lg shadow-lg">
             {/* Header */}
-            <div className="bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4 rounded-t-lg">
+            <div className="shrink-0 bg-gradient-to-r from-slate-700 to-slate-800 text-white p-3 sm:p-4 rounded-t-lg">
                 <h2 className="text-xl font-semibold flex items-center gap-2">
                     <Bot className="w-6 h-6" />
                     AI Digital Twin
@@ -102,7 +102,7 @@ export default function Twin() {
             </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-4">
                 {messages.length === 0 && (
                     <div className="text-center text-gray-500 mt-8">
                         <Bot className="w-12 h-12 mx-auto mb-3 text-gray-400" />
@@ -127,7 +127,7 @@ export default function Twin() {
                         )}
 
                         <div
-                            className={`max-w-[70%] min-w-0 break-words rounded-lg p-3 ${
+                            className={`max-w-[85%] sm:max-w-[75%] min-w-0 break-words rounded-lg p-3 ${
                                 message.role === 'user'
                                     ? 'bg-slate-700 text-white'
                                     : 'bg-white border border-gray-200 text-gray-800'
@@ -178,7 +178,7 @@ export default function Twin() {
             </div>
 
             {/* Input */}
-            <div className="border-t border-gray-200 p-4 bg-white rounded-b-lg">
+            <div className="shrink-0 border-t border-gray-200 p-3 sm:p-4 bg-white rounded-b-lg">
                 <div className="flex gap-2">
                     <input
                         type="text"
