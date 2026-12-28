@@ -1,16 +1,12 @@
 # AI Digital Twin
 
-A full-stack conversational AI web app that acts as your personal **Digital Twin** — grounded in your professional facts, summary, LinkedIn profile, and communication style.
-
-The repository supports two LLM backend variants by branch:
-- **`main`** — OpenAI (`gpt-4o-mini`)
-- **`AWS-Bedrock-adjustment-w2d3`** — AWS Bedrock (`converse` API, defaulting to Amazon Nova 2 Lite)
+A full-stack conversational AI web app that acts as your personal **Digital Twin** — grounded in your professional facts, summary, LinkedIn profile, and communication style, powered by **AWS Bedrock** and deployed to AWS with **Terraform**.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-149eca?logo=react)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.13+-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
-[![OpenAI](https://img.shields.io/badge/OpenAI-main-412991?logo=openai)](https://platform.openai.com/)
-[![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock_%2B_Lambda_%2B_S3-ff9900?logo=amazonaws)](https://aws.amazon.com/bedrock/)
+[![AWS Bedrock](https://img.shields.io/badge/AWS-Bedrock_%2B_Lambda_%2B_S3_%2B_CloudFront-ff9900?logo=amazonaws)](https://aws.amazon.com/bedrock/)
+[![Terraform](https://img.shields.io/badge/Terraform-IaC-844fba?logo=terraform)](https://www.terraform.io/)
 
 [Features](#features) • [Architecture](#architecture) • [Quick Start](#quick-start) • [Configuration](#configuration) • [API Reference](#api-reference) • [Deployment](#deployment)
 
@@ -19,39 +15,36 @@ The repository supports two LLM backend variants by branch:
 ## Features
 
 - **Persona-Grounded Responses** — Builds a dynamic system prompt from your structured facts, bio summary, communication style notes, and LinkedIn PDF.
-- **Dual LLM Support** — Runs against OpenAI (`main`) or AWS Bedrock (`AWS-Bedrock-adjustment-w2d3`) behind the same FastAPI endpoints.
-- **Persistent Session Memory** — Keeps conversation context across turns (`10` messages on `main`; `50` messages / 25 exchanges on `AWS-Bedrock-adjustment-w2d3`), stored locally as JSON or in Amazon S3.
-- **Static Frontend** — Built with Next.js 16, React 19, and Tailwind CSS v4 with static export (`output: 'export'`) for simple CDN/S3 hosting.
-- **Serverless-Ready Backend** — FastAPI app wrapped with `Mangum` and packaged via Docker for one-step AWS Lambda deployment.
+- **AWS Bedrock Integration** — Uses the `bedrock-runtime` `converse` API (defaulting to `global.amazon.nova-2-lite-v1:0` locally, configurable per environment via `BEDROCK_MODEL_ID`).
+- **Persistent Session Memory** — Keeps conversation context across turns (up to 50 messages / 25 exchanges), stored locally as JSON or in Amazon S3.
+- **Static Frontend with Markdown Rendering** — Built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, and `react-markdown` (`output: 'export'`) for S3 + CloudFront hosting.
+- **Infrastructure as Code & Automated Deployment** — Provisioned with Terraform (`terraform/`) across `dev`, `test`, and `prod` workspaces, with PowerShell and Bash scripts for one-command deploy and teardown (plus optional Route 53 + ACM custom domain).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    User["Visitor (Browser)"] --> FE["Next.js Static UI\nfrontend/components/twin.tsx"]
-    FE -- "POST /chat" --> API["FastAPI Backend\nbackend/server.py"]
-
-    subgraph AWS["Optional Serverless Runtime"]
-        Lambda["AWS Lambda + Mangum\nbackend/lambda_handler.py"]
-    end
-
-    Lambda -. wraps .-> API
+    User["Visitor (Browser)"] --> CF["CloudFront (+ Optional Route 53 / ACM)"]
+    CF --> S3Web["S3 Static Frontend\nfrontend/out"]
+    User -- "POST /chat (NEXT_PUBLIC_API_URL)" --> APIGW["API Gateway HTTP API"]
+    APIGW --> Lambda["AWS Lambda + Mangum\nbackend/lambda_handler.py"]
+    Lambda --> API["FastAPI Backend\nbackend/server.py"]
 
     API --> Prompt["Prompt Builder\ncontext.py + resources.py"]
     Prompt --> Data["Persona Files\nbackend/data/*"]
-    API --> OpenAI["OpenAI (main)\ngpt-4o-mini"]
-    API --> Bedrock["AWS Bedrock (AWS-Bedrock-adjustment-w2d3)\nbedrock-runtime converse API"]
+    API --> Bedrock["AWS Bedrock\nbedrock-runtime converse API"]
     API --> Local["Local JSON\nMEMORY_DIR/*.json"]
-    API --> S3["Amazon S3\nUSE_S3=true"]
+    API --> S3Mem["Amazon S3\nUSE_S3=true"]
 ```
 
 | Layer | Technology | Entry Point |
 | --- | --- | --- |
-| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS v4 | [`frontend/components/twin.tsx`](frontend/components/twin.tsx) |
-| **Backend API** | FastAPI, Pydantic, OpenAI SDK (`main`) / `boto3` Bedrock (`AWS-Bedrock-adjustment-w2d3`) | [`backend/server.py`](backend/server.py) |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS v4, `react-markdown` | [`frontend/components/twin.tsx`](frontend/components/twin.tsx), [`frontend/components/markdown-renderer.tsx`](frontend/components/markdown-renderer.tsx) |
+| **Backend API** | FastAPI, Pydantic, `boto3` (`bedrock-runtime` `converse` API) | [`backend/server.py`](backend/server.py) |
 | **Persona Loader** | `pypdf`, JSON/text loaders | [`backend/resources.py`](backend/resources.py), [`backend/context.py`](backend/context.py) |
 | **Serverless** | AWS Lambda (`Mangum` adapter) + Docker packager | [`backend/lambda_handler.py`](backend/lambda_handler.py), [`backend/deploy.py`](backend/deploy.py) |
 | **Memory** | Local JSON files or Amazon S3 (`boto3`) | `memory/` or `S3_BUCKET` |
+| **Infrastructure** | Terraform (S3, CloudFront, API Gateway, Lambda, IAM, Route 53/ACM) | [`terraform/main.tf`](terraform/main.tf), [`scripts/deploy.ps1`](scripts/deploy.ps1), [`scripts/deploy.sh`](scripts/deploy.sh) |
 
 ## Quick Start
 
@@ -59,9 +52,8 @@ flowchart LR
 
 - **Python 3.13+** (`uv` recommended, or `pip`)
 - **Node.js 20+** and `npm`
-- **LLM Access**:
-  - `main`: OpenAI API key
-  - `AWS-Bedrock-adjustment-w2d3`: AWS credentials (env vars, AWS CLI profile, or Lambda IAM role) with `bedrock:InvokeModel` permission
+- **AWS Credentials** (AWS CLI profile, env vars, or IAM role) with `bedrock:InvokeModel` permission
+- **Docker** and **Terraform >= 1.0** (required for AWS deployment)
 
 ### 1. Set up your persona data
 
@@ -77,18 +69,7 @@ Edit those files with your own details, and optionally add `backend/data/linkedi
 
 ### 2. Configure environment variables
 
-Create a `.env` file in the repository root matching your branch:
-
-**`main` (OpenAI):**
-
-```env
-OPENAI_API_KEY=sk-your-api-key
-CORS_ORIGINS=http://localhost:3000
-USE_S3=false
-MEMORY_DIR=../memory
-```
-
-**`AWS-Bedrock-adjustment-w2d3` (AWS Bedrock):**
+A root [`.env.example`](.env.example) is provided with baseline AWS/project variables (`AWS_ACCOUNT_ID`, `DEFAULT_AWS_REGION`, `PROJECT_NAME`). For running the backend locally, create a `.env` file in `backend/` (or the repository root):
 
 ```env
 DEFAULT_AWS_REGION=us-east-1
@@ -126,10 +107,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
-
-> [!NOTE]
-> [`frontend/components/twin.tsx`](frontend/components/twin.tsx) currently posts to the deployed AWS API Gateway `/chat` URL. Update the `fetch` URL in `twin.tsx` to `http://localhost:8000/chat` when testing against your local backend.
+Open `http://localhost:3000` in your browser. By default, [`frontend/components/twin.tsx`](frontend/components/twin.tsx) falls back to `http://localhost:8000` when `NEXT_PUBLIC_API_URL` is not set.
 
 ## Configuration
 
@@ -144,36 +122,34 @@ Open `http://localhost:3000` in your browser.
 
 ### Environment Variables
 
-#### Shared
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins |
-| `USE_S3` | `false` | Set to `true` to persist conversation history in S3 |
-| `S3_BUCKET` | `""` | Target S3 bucket name (required when `USE_S3=true`) |
-| `MEMORY_DIR` | `../memory` | Local directory for session JSON files when `USE_S3=false` |
-
-#### `main` Branch (OpenAI)
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `OPENAI_API_KEY` | — | **Required.** OpenAI API key |
-
-#### `AWS-Bedrock-adjustment-w2d3` Branch (AWS Bedrock)
+#### Backend
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DEFAULT_AWS_REGION` | `us-east-1` | AWS region for the `bedrock-runtime` client |
 | `BEDROCK_MODEL_ID` | `global.amazon.nova-2-lite-v1:0` | Bedrock model or inference profile ID passed to `converse()` |
+| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins |
+| `USE_S3` | `false` | Set to `true` to persist conversation history in S3 |
+| `S3_BUCKET` | `""` | Target S3 bucket name (required when `USE_S3=true`) |
+| `MEMORY_DIR` | `../memory` | Local directory for session JSON files when `USE_S3=false` |
+
+#### Frontend
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API base URL (written to `frontend/.env.production` automatically during deployment) |
 
 ## API Reference
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/` | Service metadata, memory flag, and active storage (`local` or `S3`); also returns `ai_model` on the Bedrock branch |
-| `GET` | `/health` | Health check (`{"status": "healthy", "use_s3": ...}`, plus `bedrock_model` on the Bedrock branch) |
+| `GET` | `/` | Service metadata, memory flag, active storage (`local` or `S3`), and `ai_model` |
+| `GET` | `/health` | Health check (`{"status": "healthy", "use_s3": ..., "bedrock_model": ...}`) |
 | `POST` | `/chat` | Send a message and receive a reply with a `session_id` |
-| `GET` | `/conversation/{session_id}` | Fetch stored message history for a session |
+| `GET` | `/conversation/{session_id}` | Fetch stored message history for a session (FastAPI backend) |
+
+> [!NOTE]
+> The Terraform API Gateway configuration in [`terraform/main.tf`](terraform/main.tf) currently exposes `GET /`, `POST /chat`, and `GET /health`.
 
 **Example request:**
 
@@ -185,25 +161,46 @@ curl -X POST http://localhost:8000/chat \
 
 ## Deployment
 
-### Backend → AWS Lambda
+### Automated Deployment (Terraform + Scripts)
 
-Requires Docker. Package the app, dependencies, and `backend/data/` for `linux/amd64` (`public.ecr.aws/lambda/python:3.12`):
+Deployment is automated end-to-end via [`scripts/deploy.ps1`](scripts/deploy.ps1) (Windows PowerShell) and [`scripts/deploy.sh`](scripts/deploy.sh) (Linux/macOS). Each script:
 
-```bash
-cd backend
-python deploy.py
+1. Packages the backend Lambda bundle (`backend/lambda-deployment.zip`) using Docker (`public.ecr.aws/lambda/python:3.12`) via [`backend/deploy.py`](backend/deploy.py).
+2. Initializes and selects the Terraform workspace (`dev`, `test`, or `prod`) and applies [`terraform/main.tf`](terraform/main.tf).
+3. Writes `NEXT_PUBLIC_API_URL` to `frontend/.env.production`, builds the static Next.js export (`frontend/out/`), and syncs it to the S3 frontend bucket.
+
+**Windows (PowerShell):**
+
+```powershell
+.\scripts\deploy.ps1 -Environment dev -ProjectName twin
 ```
 
-Upload `backend/lambda-deployment.zip` to AWS Lambda and set the handler to `lambda_handler.handler`. On the Bedrock branch, ensure the Lambda execution role has `bedrock:InvokeModel` permission (and S3 permissions if `USE_S3=true`).
-
-### Frontend → Static Hosting
+**Linux / macOS (Bash):**
 
 ```bash
-cd frontend
-npm run build
+./scripts/deploy.sh dev twin
 ```
 
-Upload the generated `frontend/out/` directory to S3, CloudFront, or any static host.
+Passing `prod` applies [`terraform/prod.tfvars`](terraform/prod.tfvars) (which configures `amazon.nova-lite-v1:0`, higher API Gateway throttle limits, and optional Route 53 + ACM custom domain settings).
+
+### Teardown
+
+To empty the S3 buckets and destroy the Terraform-managed infrastructure for an environment (`dev`, `test`, or `prod`):
+
+```powershell
+.\scripts\destroy.ps1 -Environment dev -ProjectName twin
+```
+
+```bash
+./scripts/destroy.sh dev twin
+```
+
+### Manual Packaging
+
+If you only need to build the artifacts without Terraform:
+
+- **Backend Lambda zip**: `cd backend && uv run deploy.py` (outputs `backend/lambda-deployment.zip`, handler `lambda_handler.handler`)
+- **Frontend static export**: `cd frontend && npm run build` (outputs `frontend/out/`)
 
 ## Project Structure
 
@@ -214,24 +211,37 @@ Upload the generated `frontend/out/` directory to S3, CloudFront, or any static 
 twin/
 ├── backend/
 │   ├── data/
-│   │   ├── facts_example.json     # Persona facts template
-│   │   ├── style_example.txt      # Communication style template
-│   │   └── summary_example.txt    # Professional summary template
-│   ├── context.py                 # System prompt builder
-│   ├── deploy.py                  # Docker-based AWS Lambda packager
-│   ├── lambda_handler.py          # Mangum entrypoint for AWS Lambda
-│   ├── pyproject.toml             # Python dependencies (Python >= 3.13)
-│   ├── requirements.txt           # Pip requirements for Lambda builds
-│   ├── resources.py               # Loads persona data from backend/data/
-│   └── server.py                  # FastAPI application
+│   │   ├── facts_example.json       # Persona facts template
+│   │   ├── style_example.txt        # Communication style template
+│   │   └── summary_example.txt      # Professional summary template
+│   ├── context.py                   # System prompt builder
+│   ├── deploy.py                    # Docker-based AWS Lambda packager
+│   ├── lambda_handler.py            # Mangum entrypoint for AWS Lambda
+│   ├── pyproject.toml               # Python dependencies (Python >= 3.13)
+│   ├── requirements.txt             # Pip requirements for Lambda builds
+│   ├── resources.py                 # Loads persona data from backend/data/
+│   └── server.py                    # FastAPI application (AWS Bedrock)
 ├── frontend/
-│   ├── app/                       # Next.js App Router pages & layout
+│   ├── app/                         # Next.js App Router pages & layout
 │   ├── components/
-│   │   └── twin.tsx               # Chat interface component
-│   ├── next.config.ts             # Static export & Turbopack config
-│   └── package.json               # Node dependencies & scripts
-├── memory/                        # Local session storage (gitignored *.json)
+│   │   ├── markdown-renderer.tsx    # Markdown message renderer
+│   │   └── twin.tsx                 # Chat interface component
+│   ├── next.config.ts               # Static export & Turbopack config
+│   └── package.json                 # Node dependencies & scripts
+├── memory/                          # Local session storage (gitignored *.json)
+├── scripts/
+│   ├── deploy.ps1                   # Windows deployment script
+│   ├── deploy.sh                    # Bash deployment script
+│   ├── destroy.ps1                  # Windows teardown script
+│   └── destroy.sh                   # Bash teardown script
+├── terraform/
+│   ├── main.tf                      # S3, CloudFront, API Gateway, Lambda, IAM, Route 53/ACM
+│   ├── outputs.tf                   # Deployment output URLs & bucket/function names
+│   ├── prod.tfvars                  # Production Terraform variables
+│   ├── variables.tf                 # Input variables & defaults
+│   └── versions.tf                  # Terraform & AWS provider configuration
 ├── .cursorignore
+├── .env.example                     # Environment variable template
 └── .gitignore
 ```
 
